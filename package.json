@@ -1,0 +1,17 @@
+{
+  "name": "erc20-hardhat",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "hardhat compile",
+    "node": "hardhat node",
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
+    "transfer": "hardhat run scripts/transfer.js --network localhost",
+    "approve": "hardhat run scripts/approve.js --network localhost",
+    "transferFrom": "hardhat run scripts/transferFrom.js --network localhost"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "hardhat": "^2.22.5"
+  }
+}
