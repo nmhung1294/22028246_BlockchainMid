@@ -1,5 +1,1376 @@
-import React from "react";
-import { createRoot } from "react-dom/client";
-import App from "./App";
+﻿import React, { useState, useEffect } from "react";
+import { ethers } from "ethers";
+import { NFT_ADDRESS, ABI } from "./config";
 
-createRoot(document.getElementById("root")).render(<App />);
+function MintTab() {
+  const [tokenURI, setTokenURI] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [mintPrice, setMintPrice] = useState("");
+
+  useEffect(() => {
+    loadMintPrice();
+  }, []);
+
+  const loadMintPrice = async () => {
+    try {
+      if (!window.ethereum) return;
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, provider);
+      const price = await contract.mintPrice();
+      setMintPrice(ethers.formatEther(price));
+    } catch (err) {
+      console.error("Error loading mint price:", err);
+    }
+  };
+
+  const handleMint = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      if (!tokenURI.trim()) {
+        setError("Vui lòng nhập Token URI!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, signer);
+
+      const price = await contract.mintPrice();
+      const tx = await contract.mintNFT(await signer.getAddress(), tokenURI, { value: price });
+      
+      setSuccess(`Đang chờ giao dịch... Hash: ${tx.hash}`);
+      const receipt = await tx.wait();
+
+      // Lấy tokenId từ event
+      const event = receipt.logs.find(log => {
+        try {
+          return contract.interface.parseLog(log)?.name === 'NFTMinted';
+        } catch {
+          return false;
+        }
+      });
+
+      if (event) {
+        const parsedEvent = contract.interface.parseLog(event);
+        const tokenId = parsedEvent.args.tokenId;
+        setSuccess(`✓ Mint thành công NFT #${tokenId.toString()}!`);
+      } else {
+        setSuccess("✓ Mint thành công NFT!");
+      }
+
+      setTokenURI("");
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}>🎨 Mint NFT</h2>
+      
+      <div style={{ background: "#e3f2fd", borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontWeight: 600, color: "#424242" }}>Giá Mint:</span>
+          <span style={{ fontSize: 18, fontWeight: 700, color: "#1976d2" }}>
+            {mintPrice || "..."} ETH
+          </span>
+        </div>
+      </div>
+
+      <form onSubmit={handleMint}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Token URI (Metadata):
+        </label>
+        <input
+          type="text"
+          placeholder="ipfs://QmExample... hoặc https://..."
+          value={tokenURI}
+          onChange={(e) => setTokenURI(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <button
+          type="submit"
+          disabled={loading || !tokenURI.trim()}
+          style={{ 
+            padding: "12px 24px", 
+            background: loading || !tokenURI.trim() ? "#bdbdbd" : "#4caf50", 
+            color: "#fff", 
+            border: "none", 
+            borderRadius: 6, 
+            fontWeight: 600, 
+            fontSize: 18, 
+            cursor: loading || !tokenURI.trim() ? "not-allowed" : "pointer", 
+            width: "100%" 
+          }}
+        >
+          {loading ? "Đang Mint..." : "🎨 Mint NFT"}
+        </button>
+      </form>
+
+      {error && (
+        <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {error}
+        </div>
+      )}
+      {success && (
+        <div style={{ color: "#388e3c", background: "#e8f5e9", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {success}
+        </div>
+      )}
+
+      <div style={{ marginTop: 32, padding: 16, background: "#fff3e0", borderRadius: 8 }}>
+        <h4 style={{ margin: "0 0 12px 0", color: "#f57c00" }}>💡 Lưu ý:</h4>
+        <ul style={{ margin: 0, paddingLeft: 20, color: "#757575", fontSize: 14 }}>
+          <li>Token URI là link đến metadata của NFT (JSON)</li>
+          <li>Có thể dùng IPFS hoặc URL thông thường</li>
+          <li>Phí mint: {mintPrice || "..."} ETH + gas fee</li>
+          <li>NFT sẽ được chuyển ngay vào ví của bạn</li>
+        </ul>
+      </div>
+    </>
+  );
+}
+
+function MyNFTsTab({ account }) {
+  const [nfts, setNfts] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (account) {
+      loadMyNFTs();
+    }
+  }, [account]);
+
+  const loadMyNFTs = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, provider);
+
+      const tokenIds = await contract.tokensOfOwner(account);
+      
+      const nftData = await Promise.all(
+        tokenIds.map(async (tokenId) => {
+          try {
+            const tokenURI = await contract.tokenURI(tokenId);
+            const owner = await contract.ownerOf(tokenId);
+            return {
+              tokenId: tokenId.toString(),
+              tokenURI,
+              owner
+            };
+          } catch (err) {
+            return {
+              tokenId: tokenId.toString(),
+              tokenURI: "Error loading URI",
+              owner: account
+            };
+          }
+        })
+      );
+
+      setNfts(nftData);
+
+      if (nftData.length === 0) {
+        setError("Bạn chưa có NFT nào");
+      }
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!account) {
+    return (
+      <div style={{ textAlign: "center", padding: 32, color: "#757575" }}>
+        Vui lòng kết nối ví để xem NFT của bạn
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}>🖼️ NFT của tôi</h2>
+      
+      <button
+        onClick={loadMyNFTs}
+        disabled={loading}
+        style={{ 
+          padding: "10px 24px", 
+          background: loading ? "#bdbdbd" : "#2196f3", 
+          color: "#fff", 
+          border: "none", 
+          borderRadius: 6, 
+          fontWeight: 600, 
+          fontSize: 16, 
+          cursor: loading ? "not-allowed" : "pointer", 
+          width: "100%", 
+          marginBottom: 16 
+        }}
+      >
+        {loading ? "Đang tải..." : "🔄 Làm mới"}
+      </button>
+
+      {error && !loading && (
+        <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
+
+      {nfts.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+          {nfts.map((nft) => (
+            <div
+              key={nft.tokenId}
+              style={{
+                background: "#f5f5f5",
+                borderRadius: 8,
+                padding: 16,
+                border: "2px solid #e0e0e0"
+              }}
+            >
+              <div style={{ 
+                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", 
+                height: 150, 
+                borderRadius: 6, 
+                marginBottom: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#fff",
+                fontSize: 48
+              }}>
+                🎨
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8, color: "#424242" }}>
+                NFT #{nft.tokenId}
+              </div>
+              <div style={{ fontSize: 12, color: "#757575", wordBreak: "break-all", marginBottom: 8 }}>
+                {nft.tokenURI.length > 40 ? nft.tokenURI.slice(0, 40) + "..." : nft.tokenURI}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {nfts.length > 0 && (
+        <div style={{ marginTop: 16, textAlign: "center", color: "#757575", fontSize: 14 }}>
+          Tổng số: {nfts.length} NFT
+        </div>
+      )}
+    </>
+  );
+}
+
+function TransferTab() {
+  const [tokenId, setTokenId] = useState("");
+  const [toAddress, setToAddress] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const handleTransfer = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      if (!ethers.isAddress(toAddress)) {
+        setError("Địa chỉ người nhận không hợp lệ!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const signerAddress = await signer.getAddress();
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, signer);
+
+      // Kiểm tra ownership
+      const owner = await contract.ownerOf(tokenId);
+      if (owner.toLowerCase() !== signerAddress.toLowerCase()) {
+        setError(`Bạn không sở hữu NFT #${tokenId}. Owner: ${owner}`);
+        setLoading(false);
+        return;
+      }
+
+      // Transfer NFT
+      const tx = await contract.transferNFT(signerAddress, toAddress, tokenId);
+      setSuccess(`Đang chờ giao dịch... Hash: ${tx.hash}`);
+      
+      await tx.wait();
+      setSuccess(`✓ Transfer thành công NFT #${tokenId} đến ${toAddress.slice(0, 6)}...${toAddress.slice(-4)}!`);
+      
+      setTokenId("");
+      setToAddress("");
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}>📤 Transfer NFT</h2>
+      
+      <form onSubmit={handleTransfer}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Token ID:
+        </label>
+        <input
+          type="number"
+          placeholder="1"
+          value={tokenId}
+          onChange={(e) => setTokenId(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Địa chỉ người nhận:
+        </label>
+        <input
+          type="text"
+          placeholder="0x..."
+          value={toAddress}
+          onChange={(e) => setToAddress(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <button
+          type="submit"
+          disabled={loading || !tokenId || !toAddress}
+          style={{ 
+            padding: "12px 24px", 
+            background: loading || !tokenId || !toAddress ? "#bdbdbd" : "#9c27b0", 
+            color: "#fff", 
+            border: "none", 
+            borderRadius: 6, 
+            fontWeight: 600, 
+            fontSize: 18, 
+            cursor: loading || !tokenId || !toAddress ? "not-allowed" : "pointer", 
+            width: "100%" 
+          }}
+        >
+          {loading ? "Đang chuyển..." : "📤 Transfer NFT"}
+        </button>
+      </form>
+
+      {error && (
+        <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {error}
+        </div>
+      )}
+      {success && (
+        <div style={{ color: "#388e3c", background: "#e8f5e9", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {success}
+        </div>
+      )}
+
+      <div style={{ marginTop: 32, padding: 16, background: "#fff3e0", borderRadius: 8 }}>
+        <h4 style={{ margin: "0 0 12px 0", color: "#f57c00" }}>⚠️ Cảnh báo:</h4>
+        <ul style={{ margin: 0, paddingLeft: 20, color: "#757575", fontSize: 14 }}>
+          <li>Bạn chỉ có thể transfer NFT mà bạn sở hữu</li>
+          <li>Kiểm tra kỹ địa chỉ người nhận trước khi transfer</li>
+          <li>Giao dịch không thể hoàn tác</li>
+          <li>Cần trả gas fee cho giao dịch</li>
+        </ul>
+      </div>
+    </>
+  );
+}
+
+function HistoryTab() {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [searchAddress, setSearchAddress] = useState("");
+  const [filteredHistory, setFilteredHistory] = useState([]);
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
+  const loadHistory = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, provider);
+
+      // Query Transfer events
+      const filter = contract.filters.Transfer();
+      const events = await contract.queryFilter(filter, 0, "latest");
+
+      // Format events
+      const formatted = await Promise.all(events.map(async (event) => {
+        const block = await provider.getBlock(event.blockNumber);
+        const date = new Date(block.timestamp * 1000);
+        
+        return {
+          from: event.args.from,
+          to: event.args.to,
+          tokenId: event.args.tokenId.toString(),
+          txHash: event.transactionHash,
+          blockNumber: event.blockNumber,
+          timestamp: date.toLocaleString()
+        };
+      }));
+
+      formatted.sort((a, b) => b.blockNumber - a.blockNumber);
+      setHistory(formatted);
+      setFilteredHistory(formatted);
+
+      if (formatted.length === 0) {
+        setError("Chưa có giao dịch nào");
+      }
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    
+    if (!searchAddress.trim()) {
+      setFilteredHistory(history);
+      return;
+    }
+
+    const addr = searchAddress.toLowerCase();
+    const filtered = history.filter(item => 
+      item.from.toLowerCase().includes(addr) || 
+      item.to.toLowerCase().includes(addr) ||
+      item.tokenId === searchAddress
+    );
+
+    setFilteredHistory(filtered);
+  };
+
+  const handleClearSearch = () => {
+    setSearchAddress("");
+    setFilteredHistory(history);
+  };
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}>📜 Lịch sử Transfer</h2>
+      
+      <form onSubmit={handleSearch} style={{ marginBottom: 24 }}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Tìm kiếm (địa chỉ hoặc Token ID):
+        </label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            type="text"
+            placeholder="0x... hoặc Token ID"
+            value={searchAddress}
+            onChange={(e) => setSearchAddress(e.target.value)}
+            style={{ flex: 1, padding: 10, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#2196f3", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer" }}
+          >
+            🔍
+          </button>
+          <button
+            type="button"
+            onClick={handleClearSearch}
+            disabled={loading}
+            style={{ padding: "10px 24px", background: "#757575", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer" }}
+          >
+            ✕
+          </button>
+        </div>
+      </form>
+
+      <button
+        onClick={loadHistory}
+        disabled={loading}
+        style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#4caf50", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer", width: "100%", marginBottom: 16 }}
+      >
+        {loading ? "Đang tải..." : "🔄 Làm mới"}
+      </button>
+
+      {error && !loading && (
+        <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
+
+      {filteredHistory.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <thead>
+              <tr style={{ background: "#f5f5f5", borderBottom: "2px solid #e0e0e0" }}>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>Token ID</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>From</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>To</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>Thời gian</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>TX Hash</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredHistory.map((item, index) => (
+                <tr key={index} style={{ borderBottom: "1px solid #e0e0e0" }}>
+                  <td style={{ padding: 12, fontWeight: 600, color: "#1976d2" }}>
+                    #{item.tokenId}
+                  </td>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    {item.from.slice(0, 6)}...{item.from.slice(-4)}
+                  </td>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    {item.to.slice(0, 6)}...{item.to.slice(-4)}
+                  </td>
+                  <td style={{ padding: 12, fontSize: 12, color: "#757575" }}>
+                    {item.timestamp}
+                  </td>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    {item.txHash.slice(0, 6)}...{item.txHash.slice(-4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p style={{ marginTop: 12, fontSize: 12, color: "#757575", textAlign: "center" }}>
+            Hiển thị: {filteredHistory.length} / {history.length} giao dịch
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  const [owner, setOwner] = useState("");
+  const [spender, setSpender] = useState("");
+  const [amount, setAmount] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [allowanceResult, setAllowanceResult] = useState("");
+
+  async function handleApprove(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      if (!ethers.isAddress(owner) || !ethers.isAddress(spender)) {
+        setError("Địa chỉ owner hoặc spender không hợp lệ!");
+        setLoading(false);
+        return;
+      }
+      if (!amount || parseInt(amount) <= 0) {
+        setError("Số lượng phải > 0!");
+        setLoading(false);
+        return;
+      }
+      
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+      
+      await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const signerAddress = await signer.getAddress();
+      
+      if (signerAddress.toLowerCase() !== owner.toLowerCase()) {
+        setError("MetaMask phải sử dụng địa chỉ owner: " + owner);
+        setLoading(false);
+        return;
+      }
+      
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, signer);
+      const tx = await contract.approve(spender, parseInt(amount));
+      await tx.wait();
+      
+      setSuccess("Approve thành công! Tx: ...");
+    } catch (err) {
+      setError("Lỗi approve: " + (err.message || err.toString()));
+    }
+    setLoading(false);
+  }
+
+  async function handleCheckAllowance(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    setAllowanceResult("");
+    try {
+      if (!ethers.isAddress(owner) || !ethers.isAddress(spender)) {
+        setError("Địa chỉ owner hoặc spender không hợp lệ!");
+        setLoading(false);
+        return;
+      }
+      const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, provider);
+      const allowance = await contract.allowance(owner, spender);
+      const balance = await contract.balanceOf(owner);
+      setAllowanceResult("Allowance: " + allowance.toString() + " MHT\nBalance của owner: " + balance.toString() + " MHT");
+    } catch (err) {
+      setError("Lỗi kiểm tra allowance: " + err.message);
+    }
+    setLoading(false);
+  }
+
+  return (
+    <>
+      <h3 style={{ color: "#1976d2", marginBottom: 12 }}>Approve Token</h3>
+      <form onSubmit={handleApprove} style={{ marginBottom: 24 }}>
+        <input
+          type="text"
+          placeholder="Owner address (0x...)"
+          value={owner}
+          onChange={(e) => setOwner(e.target.value)}
+          style={{ width: "100%", padding: 10, marginBottom: 12, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+        <input
+          type="text"
+          placeholder="Spender address (0x...)"
+          value={spender}
+          onChange={(e) => setSpender(e.target.value)}
+          style={{ width: "100%", padding: 10, marginBottom: 12, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+        <input
+          type="number"
+          placeholder="Số lượng token"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          style={{ width: "100%", padding: 10, marginBottom: 12, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+        <button
+          type="submit"
+          disabled={loading}
+          style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#4caf50", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer", width: "100%" }}
+        >
+          {loading ? "Đang xử lý..." : "Approve (MetaMask)"}
+        </button>
+      </form>
+
+      <h3 style={{ color: "#1976d2", marginBottom: 12 }}>Kiểm tra Allowance</h3>
+      <form onSubmit={handleCheckAllowance}>
+        <button
+          type="submit"
+          disabled={loading}
+          style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#ff9800", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer", width: "100%" }}
+        >
+          {loading ? "Đang kiểm tra..." : "Kiểm tra Allowance"}
+        </button>
+      </form>
+
+      {error && <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginTop: 12 }}>{error}</div>}
+      {success && <div style={{ color: "#388e3c", background: "#e8f5e9", borderRadius: 6, padding: 12, marginTop: 12 }}>{success}</div>}
+      {allowanceResult && (
+        <pre style={{ background: "#f5f5f5", padding: 16, borderRadius: 6, marginTop: 12, whiteSpace: "pre-wrap" }}>
+          {allowanceResult}
+        </pre>
+      )}
+    </>
+  );
+}
+
+function TransferFromTab() {
+  const [fromAddress, setFromAddress] = useState("");
+  const [toAddress, setToAddress] = useState("");
+  const [amount, setAmount] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [allowanceInfo, setAllowanceInfo] = useState("");
+
+  const handleTransferFrom = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, signer);
+
+      const spenderAddress = await signer.getAddress();
+
+      // Kiểm tra balance của owner trước
+      const ownerBalance = await contract.balanceOf(fromAddress);
+      const amountBigInt = BigInt(amount);
+
+      if (ownerBalance < amountBigInt) {
+        setError(`Owner không đủ token! Balance: ${ownerBalance.toString()} MHT, Cần: ${amount} MHT`);
+        setLoading(false);
+        return;
+      }
+
+      // Kiểm tra allowance
+      const allowance = await contract.allowance(fromAddress, spenderAddress);
+
+      if (allowance < amountBigInt) {
+        setError(`Không đủ allowance! Hiện tại: ${allowance.toString()} MHT, Cần: ${amount} MHT`);
+        setLoading(false);
+        return;
+      }
+
+      const tx = await contract.transferFrom(fromAddress, toAddress, amountBigInt);
+      setSuccess(`Đang chờ giao dịch... Hash: ${tx.hash}`);
+      await tx.wait();
+      setSuccess(` TransferFrom thành công! ${amount} MHT từ ${fromAddress} đến ${toAddress}`);
+      
+      // Cập nhật allowance sau khi chuyển
+      const newAllowance = await contract.allowance(fromAddress, spenderAddress);
+      setAllowanceInfo(`Allowance còn lại: ${newAllowance.toString()} MHT`);
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckAllowance = async () => {
+    setError("");
+    setAllowanceInfo("");
+    setLoading(true);
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, signer);
+
+      const spenderAddress = await signer.getAddress();
+      const allowance = await contract.allowance(fromAddress, spenderAddress);
+      const ownerBalance = await contract.balanceOf(fromAddress);
+
+      setAllowanceInfo(
+        `Thông tin:\n` +
+        `• Owner: ${fromAddress.slice(0, 6)}...${fromAddress.slice(-4)}\n` +
+        `• Spender (bạn): ${spenderAddress.slice(0, 6)}...${spenderAddress.slice(-4)}\n` +
+        `• Allowance: ${allowance.toString()} MHT\n` +
+        `• Balance của Owner: ${ownerBalance.toString()} MHT`
+      );
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}> TransferFrom - Chuyển Token Đã Approve</h2>
+      
+      <form onSubmit={handleTransferFrom}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>Địa chỉ Owner (From):</label>
+        <input
+          type="text"
+          placeholder="0x..."
+          value={fromAddress}
+          onChange={(e) => setFromAddress(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>Địa chỉ Recipient (To):</label>
+        <input
+          type="text"
+          placeholder="0x..."
+          value={toAddress}
+          onChange={(e) => setToAddress(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>Số lượng Token:</label>
+        <input
+          type="number"
+          placeholder="123"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <button
+          type="submit"
+          disabled={loading}
+          style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#9c27b0", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer", width: "100%", marginBottom: 12 }}
+        >
+          {loading ? "Đang xử lý..." : "TransferFrom (MetaMask)"}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleCheckAllowance}
+          disabled={loading || !fromAddress}
+          style={{ padding: "10px 24px", background: loading || !fromAddress ? "#bdbdbd" : "#ff9800", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading || !fromAddress ? "not-allowed" : "pointer", width: "100%" }}
+        >
+          {loading ? "Đang kiểm tra..." : "Kiểm tra Allowance"}
+        </button>
+      </form>
+
+      {error && <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginTop: 12 }}>{error}</div>}
+      {success && <div style={{ color: "#388e3c", background: "#e8f5e9", borderRadius: 6, padding: 12, marginTop: 12 }}>{success}</div>}
+      {allowanceInfo && (
+        <div style={{ background: "#f5f5f5", padding: 16, borderRadius: 6, marginTop: 12, whiteSpace: "pre-wrap" }}>
+          {allowanceInfo}
+        </div>
+      )}
+    </>
+  );
+}
+
+function HistoryTab() {
+  const [searchAddress, setSearchAddress] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [transferHistory, setTransferHistory] = useState([]);
+  const [filteredHistory, setFilteredHistory] = useState([]);
+
+  useEffect(() => {
+    loadAllTransfers();
+  }, []);
+
+  const loadAllTransfers = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, provider);
+
+      // Query all Transfer events
+      const filter = contract.filters.Transfer();
+      const events = await contract.queryFilter(filter, 0, "latest");
+
+      // Format events
+      const formatted = await Promise.all(events.map(async (event) => {
+        const block = await provider.getBlock(event.blockNumber);
+        const date = new Date(block.timestamp * 1000);
+        
+        return {
+          from: event.args.from,
+          to: event.args.to,
+          amount: event.args.tokens.toString(),
+          txHash: event.transactionHash,
+          blockNumber: event.blockNumber,
+          timestamp: date.toLocaleString()
+        };
+      }));
+
+      formatted.sort((a, b) => b.blockNumber - a.blockNumber);
+      setTransferHistory(formatted);
+      setFilteredHistory(formatted);
+
+      if (formatted.length === 0) {
+        setError("Chưa có giao dịch nào");
+      }
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    
+    if (!searchAddress.trim()) {
+      setFilteredHistory(transferHistory);
+      return;
+    }
+
+    const addr = searchAddress.toLowerCase();
+    const filtered = transferHistory.filter(item => 
+      item.from.toLowerCase().includes(addr) || 
+      item.to.toLowerCase().includes(addr)
+    );
+
+    setFilteredHistory(filtered);
+  };
+
+  const handleClearSearch = () => {
+    setSearchAddress("");
+    setFilteredHistory(transferHistory);
+  };
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}> Lịch sử Transfer</h2>
+      
+      <form onSubmit={handleSearch} style={{ marginBottom: 24 }}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Tìm kiếm theo địa chỉ (để trống để xem tất cả):
+        </label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            type="text"
+            placeholder="0x..."
+            value={searchAddress}
+            onChange={(e) => setSearchAddress(e.target.value)}
+            style={{ flex: 1, padding: 10, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#2196f3", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer" }}
+          >
+             Tìm
+          </button>
+          <button
+            type="button"
+            onClick={handleClearSearch}
+            disabled={loading}
+            style={{ padding: "10px 24px", background: "#757575", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer" }}
+          >
+            ✕
+          </button>
+        </div>
+      </form>
+
+      <button
+        onClick={loadAllTransfers}
+        disabled={loading}
+        style={{ padding: "10px 24px", background: loading ? "#bdbdbd" : "#4caf50", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer", width: "100%", marginBottom: 16 }}
+      >
+        {loading ? "Đang tải..." : " Làm mới"}
+      </button>
+
+      {error && <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginBottom: 16 }}>{error}</div>}
+
+      {filteredHistory.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <thead>
+              <tr style={{ background: "#f5f5f5", borderBottom: "2px solid #e0e0e0" }}>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>From</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>To</th>
+                <th style={{ padding: 12, textAlign: "right", fontWeight: 600, color: "#424242" }}>Số lượng</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>Thời gian</th>
+                <th style={{ padding: 12, textAlign: "left", fontWeight: 600, color: "#424242" }}>TX Hash</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredHistory.map((item, index) => (
+                <tr key={index} style={{ borderBottom: "1px solid #e0e0e0" }}>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    {item.from.slice(0, 6)}...{item.from.slice(-4)}
+                  </td>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    {item.to.slice(0, 6)}...{item.to.slice(-4)}
+                  </td>
+                  <td style={{ padding: 12, textAlign: "right", fontWeight: 600, color: "#1976d2" }}>
+                    {item.amount} MHT
+                  </td>
+                  <td style={{ padding: 12, fontSize: 12, color: "#757575" }}>
+                    {item.timestamp}
+                  </td>
+                  <td style={{ padding: 12, fontFamily: "monospace", fontSize: 12 }}>
+                    <a 
+                      href={`https://etherscan.io/tx/${item.txHash}`} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      style={{ color: "#1976d2", textDecoration: "none" }}
+                    >
+                      {item.txHash.slice(0, 6)}...{item.txHash.slice(-4)}
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p style={{ marginTop: 12, fontSize: 12, color: "#757575", textAlign: "center" }}>
+            Hiển thị: {filteredHistory.length} / {transferHistory.length} giao dịch
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function BuyTokenTab() {
+  const [ethAmount, setEthAmount] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [tokenPrice, setTokenPrice] = useState("");
+  const [tokensToReceive, setTokensToReceive] = useState("0");
+
+  useEffect(() => {
+    loadTokenPrice();
+  }, []);
+
+  useEffect(() => {
+    calculateTokens();
+  }, [ethAmount, tokenPrice]);
+
+  const loadTokenPrice = async () => {
+    try {
+      if (!window.ethereum) return;
+      
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, provider);
+      const price = await contract.tokenPrice();
+      setTokenPrice(price.toString());
+    } catch (err) {
+      console.error("Error loading token price:", err);
+    }
+  };
+
+  const calculateTokens = () => {
+    if (!ethAmount || !tokenPrice) {
+      setTokensToReceive("0");
+      return;
+    }
+
+    try {
+      const ethInWei = ethers.parseEther(ethAmount);
+      const priceInWei = BigInt(tokenPrice);
+      const tokens = ethInWei / priceInWei;
+      setTokensToReceive(tokens.toString());
+    } catch (err) {
+      setTokensToReceive("0");
+    }
+  };
+
+  const handleBuyTokens = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+
+    try {
+      if (!window.ethereum) {
+        setError("Vui lòng cài đặt MetaMask!");
+        setLoading(false);
+        return;
+      }
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = new ethers.Contract(TOKEN_ADDRESS, ABI, signer);
+
+      const ethInWei = ethers.parseEther(ethAmount);
+      
+      // Call buyTokens function
+      const tx = await contract.buyTokens({ value: ethInWei });
+      setSuccess(`Đang chờ giao dịch... Hash: ${tx.hash}`);
+      
+      await tx.wait();
+      setSuccess(` Mua thành công ${tokensToReceive} MHT với ${ethAmount} ETH!`);
+      setEthAmount("");
+      setTokensToReceive("0");
+    } catch (err) {
+      setError(`Lỗi: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const priceInEth = tokenPrice ? ethers.formatEther(tokenPrice) : "...";
+
+  return (
+    <>
+      <h2 style={{ color: "#1976d2", marginBottom: 24 }}> Buy MHT Token</h2>
+      
+      <div style={{ background: "#e3f2fd", borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <span style={{ fontWeight: 600, color: "#424242" }}>Giá hiện tại:</span>
+          <span style={{ fontSize: 18, fontWeight: 700, color: "#1976d2" }}>
+            1 MHT = {priceInEth} ETH
+          </span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontWeight: 600, color: "#424242" }}> Tỷ giá:</span>
+          <span style={{ fontSize: 14, color: "#757575" }}>
+            1 ETH = {tokenPrice ? (BigInt("1000000000000000000") / BigInt(tokenPrice)).toString() : "..."} MHT
+          </span>
+        </div>
+      </div>
+
+      <form onSubmit={handleBuyTokens}>
+        <label style={{ display: "block", fontWeight: 600, marginBottom: 8, color: "#424242" }}>
+          Số lượng ETH muốn mua:
+        </label>
+        <input
+          type="number"
+          step="0.001"
+          min="0"
+          placeholder="0.1"
+          value={ethAmount}
+          onChange={(e) => setEthAmount(e.target.value)}
+          required
+          style={{ width: "100%", padding: 10, marginBottom: 16, border: "1px solid #bdbdbd", borderRadius: 6, fontSize: 16 }}
+        />
+
+        <div style={{ background: "#f5f5f5", borderRadius: 8, padding: 16, marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontWeight: 600, color: "#424242" }}>Bạn sẽ nhận được:</span>
+            <span style={{ fontSize: 24, fontWeight: 700, color: "#4caf50" }}>
+              {tokensToReceive} MHT
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading || !ethAmount || parseFloat(ethAmount) <= 0}
+          style={{ 
+            padding: "12px 24px", 
+            background: loading || !ethAmount || parseFloat(ethAmount) <= 0 ? "#bdbdbd" : "#4caf50", 
+            color: "#fff", 
+            border: "none", 
+            borderRadius: 6, 
+            fontWeight: 600, 
+            fontSize: 18, 
+            cursor: loading || !ethAmount || parseFloat(ethAmount) <= 0 ? "not-allowed" : "pointer", 
+            width: "100%" 
+          }}
+        >
+          {loading ? "Đang xử lý..." : "Mua MHT Token"}
+        </button>
+      </form>
+
+      {error && (
+        <div style={{ color: "#d32f2f", background: "#ffebee", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {error}
+        </div>
+      )}
+      {success && (
+        <div style={{ color: "#388e3c", background: "#e8f5e9", borderRadius: 6, padding: 12, marginTop: 16 }}>
+          {success}
+        </div>
+      )}
+
+      <div style={{ marginTop: 32, padding: 16, background: "#fff3e0", borderRadius: 8 }}>
+        <h4 style={{ margin: "0 0 12px 0", color: "#f57c00" }}>Lưu ý:</h4>
+        <ul style={{ margin: 0, paddingLeft: 20, color: "#757575", fontSize: 14 }}>
+          <li>Token sẽ được chuyển trực tiếp vào ví MetaMask của bạn</li>
+          <li>ETH sẽ được gửi đến founder (chủ sở hữu contract)</li>
+          <li>Số token có sẵn: Phụ thuộc vào balance của founder</li>
+          <li>Giao dịch cần gas fee để thực hiện</li>
+        </ul>
+      </div>
+    </>
+  );
+}
+
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState("mint");
+  const [account, setAccount] = useState("");
+  const [balance, setBalance] = useState("");
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  useEffect(() => {
+    checkIfWalletIsConnected();
+  }, []);
+
+  const checkIfWalletIsConnected = async () => {
+    try {
+      if (!window.ethereum) return;
+      
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      if (accounts.length > 0) {
+        setAccount(accounts[0]);
+        await loadBalance(accounts[0]);
+      }
+
+      // Listen for account changes
+      window.ethereum.on('accountsChanged', handleAccountsChanged);
+      window.ethereum.on('chainChanged', () => window.location.reload());
+    } catch (error) {
+      console.error("Error checking wallet connection:", error);
+    }
+  };
+
+  const handleAccountsChanged = async (accounts) => {
+    if (accounts.length === 0) {
+      setAccount("");
+      setBalance("");
+    } else {
+      setAccount(accounts[0]);
+      await loadBalance(accounts[0]);
+    }
+  };
+
+  const loadBalance = async (address) => {
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, provider);
+      const bal = await contract.balanceOf(address);
+      setBalance(bal.toString());
+    } catch (error) {
+      console.error("Error loading balance:", error);
+      setBalance("0");
+    }
+  };
+
+  const connectWallet = async () => {
+    setIsConnecting(true);
+    try {
+      if (!window.ethereum) {
+        alert("Vui lòng cài đặt MetaMask!");
+        setIsConnecting(false);
+        return;
+      }
+
+      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      setAccount(accounts[0]);
+      await loadBalance(accounts[0]);
+    } catch (error) {
+      console.error("Error connecting wallet:", error);
+      alert("Lỗi khi kết nối ví: " + error.message);
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const disconnectWallet = () => {
+    setAccount("");
+    setBalance("");
+  };
+
+  return (
+    <div style={{ maxWidth: 800, margin: "40px auto", fontFamily: "Segoe UI, sans-serif", background: "#fff", borderRadius: 12, boxShadow: "0 2px 16px #eee", padding: 32 }}>
+      <h1 style={{ textAlign: "center", color: "#1976d2", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+        <span style={{ fontSize: 48 }}>🎨</span>
+        <span>CryptoNFT Manager</span>
+      </h1>
+
+      {/* Wallet Connection Section */}
+      <div style={{ background: "#f5f5f5", borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        {!account ? (
+          <div style={{ textAlign: "center" }}>
+            <p style={{ color: "#757575", marginBottom: 12, fontSize: 14 }}>
+              Kết nối ví MetaMask để sử dụng các tính năng
+            </p>
+            <button
+              onClick={connectWallet}
+              disabled={isConnecting}
+              style={{ padding: "10px 24px", background: isConnecting ? "#bdbdbd" : "#1976d2", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: isConnecting ? "not-allowed" : "pointer" }}
+            >
+              {isConnecting ? "Đang kết nối..." : "🦊 Connect MetaMask"}
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 12, color: "#757575", marginBottom: 4 }}>Địa chỉ ví:</div>
+              <div style={{ fontFamily: "monospace", fontWeight: 600, color: "#424242" }}>
+                {account.slice(0, 6)}...{account.slice(-4)}
+              </div>
+              <div style={{ fontSize: 14, color: "#1976d2", marginTop: 4, fontWeight: 600 }}>
+                🖼️ {balance} NFTs
+              </div>
+            </div>
+            <button
+              onClick={disconnectWallet}
+              style={{ padding: "8px 16px", background: "#f44336", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 14, cursor: "pointer" }}
+            >
+              Disconnect
+            </button>
+          </div>
+        )}
+      </div>
+      
+      <div style={{ display: "flex", gap: 12, marginBottom: 24, borderBottom: "2px solid #e0e0e0", overflowX: "auto" }}>
+        <button
+          onClick={() => setActiveTab("mint")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "mint" ? "3px solid #1976d2" : "none", color: activeTab === "mint" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          🎨 Mint
+        </button>
+        <button
+          onClick={() => setActiveTab("mynfts")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "mynfts" ? "3px solid #1976d2" : "none", color: activeTab === "mynfts" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          🖼️ My NFTs
+        </button>
+        <button
+          onClick={() => setActiveTab("transfer")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "transfer" ? "3px solid #1976d2" : "none", color: activeTab === "transfer" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          📤 Transfer
+        </button>
+        <button
+          onClick={() => setActiveTab("history")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "history" ? "3px solid #1976d2" : "none", color: activeTab === "history" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          📜 History
+        </button>
+      </div>
+
+      {activeTab === "mint" && <MintTab />}
+      {activeTab === "mynfts" && <MyNFTsTab account={account} />}
+      {activeTab === "transfer" && <TransferTab />}
+      {activeTab === "history" && <HistoryTab />}
+    </div>
+  );
+}

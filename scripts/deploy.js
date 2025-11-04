@@ -6,24 +6,35 @@ async function main() {
   const [deployer] = await hre.ethers.getSigners();
   console.log("Deployer:", deployer.address);
 
-  const Crypto = await hre.ethers.getContractFactory("Crypto");
-  const crypto = await Crypto.deploy();
-  await crypto.waitForDeployment();
+  // Deploy CryptoNFT contract
+  console.log("\nDeploying CryptoNFT...");
+  const CryptoNFT = await hre.ethers.getContractFactory("CryptoNFT");
+  const nft = await CryptoNFT.deploy();
+  await nft.waitForDeployment();
 
-  const address = await crypto.getAddress();
-  console.log("Crypto deployed to:", address);
+  const address = await nft.getAddress();
+  console.log("CryptoNFT deployed to:", address);
 
-  // Show deployer balance of tokens
-  const bal = await crypto.balanceOf(deployer.address);
-  console.log("Deployer token balance:", bal.toString());
+  // Show contract info
+  const name = await nft.name();
+  const symbol = await nft.symbol();
+  const mintPrice = await nft.mintPrice();
+  const maxSupply = await nft.maxSupply();
+  
+  console.log("\nContract Info:");
+  console.log("- Name:", name);
+  console.log("- Symbol:", symbol);
+  console.log("- Mint Price:", hre.ethers.formatEther(mintPrice), "ETH");
+  console.log("- Max Supply:", maxSupply.toString());
+  console.log("- Deployer:", deployer.address);
 
   // Persist address for later scripts/MetaMask import
   const outDir = path.join(__dirname, "..", "deployments");
   const outFile = path.join(outDir, "localhost.json");
-  const data = { Crypto: address };
+  const data = { CryptoNFT: address };
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(outFile, JSON.stringify(data, null, 2));
-  console.log("Saved deployment to:", outFile);
+  console.log("\nSaved deployment to:", outFile);
 }
 
 main().catch((error) => {

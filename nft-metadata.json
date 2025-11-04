@@ -1,0 +1,23 @@
+{
+  "name": "CryptoNFT #1",
+  "description": "A unique digital artwork created on the CryptoNFT blockchain. This NFT represents creativity and innovation in the world of decentralized art.",
+  "image": "https://picsum.photos/400/400?random=1",
+  "attributes": [
+    {
+      "trait_type": "Background",
+      "value": "Blue Ocean"
+    },
+    {
+      "trait_type": "Style",
+      "value": "Abstract"
+    },
+    {
+      "trait_type": "Rarity",
+      "value": "Common"
+    },
+    {
+      "trait_type": "Artist",
+      "value": "CryptoNFT Creator"
+    }
+  ]
+}

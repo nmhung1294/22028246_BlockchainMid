@@ -1,0 +1,152 @@
+﻿export default function App() {
+  const [activeTab, setActiveTab] = useState("mint");
+  const [account, setAccount] = useState("");
+  const [balance, setBalance] = useState("");
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  useEffect(() => {
+    checkIfWalletIsConnected();
+  }, []);
+
+  const checkIfWalletIsConnected = async () => {
+    try {
+      if (!window.ethereum) return;
+      
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      if (accounts.length > 0) {
+        setAccount(accounts[0]);
+        await loadBalance(accounts[0]);
+      }
+
+      // Listen for account changes
+      window.ethereum.on('accountsChanged', handleAccountsChanged);
+      window.ethereum.on('chainChanged', () => window.location.reload());
+    } catch (error) {
+      console.error("Error checking wallet connection:", error);
+    }
+  };
+
+  const handleAccountsChanged = async (accounts) => {
+    if (accounts.length === 0) {
+      setAccount("");
+      setBalance("");
+    } else {
+      setAccount(accounts[0]);
+      await loadBalance(accounts[0]);
+    }
+  };
+
+  const loadBalance = async (address) => {
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const contract = new ethers.Contract(NFT_ADDRESS, ABI, provider);
+      const bal = await contract.balanceOf(address);
+      setBalance(bal.toString());
+    } catch (error) {
+      console.error("Error loading balance:", error);
+      setBalance("0");
+    }
+  };
+
+  const connectWallet = async () => {
+    setIsConnecting(true);
+    try {
+      if (!window.ethereum) {
+        alert("Vui lòng cài đặt MetaMask!");
+        setIsConnecting(false);
+        return;
+      }
+
+      const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      setAccount(accounts[0]);
+      await loadBalance(accounts[0]);
+    } catch (error) {
+      console.error("Error connecting wallet:", error);
+      alert("Lỗi khi kết nối ví: " + error.message);
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const disconnectWallet = () => {
+    setAccount("");
+    setBalance("");
+  };
+
+  return (
+    <div style={{ maxWidth: 800, margin: "40px auto", fontFamily: "Segoe UI, sans-serif", background: "#fff", borderRadius: 12, boxShadow: "0 2px 16px #eee", padding: 32 }}>
+      <h1 style={{ textAlign: "center", color: "#1976d2", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+        <span style={{ fontSize: 48 }}>🎨</span>
+        <span>CryptoNFT Manager</span>
+      </h1>
+
+      {/* Wallet Connection Section */}
+      <div style={{ background: "#f5f5f5", borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        {!account ? (
+          <div style={{ textAlign: "center" }}>
+            <p style={{ color: "#757575", marginBottom: 12, fontSize: 14 }}>
+              Kết nối ví MetaMask để sử dụng các tính năng
+            </p>
+            <button
+              onClick={connectWallet}
+              disabled={isConnecting}
+              style={{ padding: "10px 24px", background: isConnecting ? "#bdbdbd" : "#1976d2", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 16, cursor: isConnecting ? "not-allowed" : "pointer" }}
+            >
+              {isConnecting ? "Đang kết nối..." : "🦊 Connect MetaMask"}
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 12, color: "#757575", marginBottom: 4 }}>Địa chỉ ví:</div>
+              <div style={{ fontFamily: "monospace", fontWeight: 600, color: "#424242" }}>
+                {account.slice(0, 6)}...{account.slice(-4)}
+              </div>
+              <div style={{ fontSize: 14, color: "#1976d2", marginTop: 4, fontWeight: 600 }}>
+                🖼️ {balance} NFTs
+              </div>
+            </div>
+            <button
+              onClick={disconnectWallet}
+              style={{ padding: "8px 16px", background: "#f44336", color: "#fff", border: "none", borderRadius: 6, fontWeight: 600, fontSize: 14, cursor: "pointer" }}
+            >
+              Disconnect
+            </button>
+          </div>
+        )}
+      </div>
+      
+      <div style={{ display: "flex", gap: 12, marginBottom: 24, borderBottom: "2px solid #e0e0e0", overflowX: "auto" }}>
+        <button
+          onClick={() => setActiveTab("mint")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "mint" ? "3px solid #1976d2" : "none", color: activeTab === "mint" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          🎨 Mint
+        </button>
+        <button
+          onClick={() => setActiveTab("mynfts")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "mynfts" ? "3px solid #1976d2" : "none", color: activeTab === "mynfts" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          🖼️ My NFTs
+        </button>
+        <button
+          onClick={() => setActiveTab("transfer")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "transfer" ? "3px solid #1976d2" : "none", color: activeTab === "transfer" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          📤 Transfer
+        </button>
+        <button
+          onClick={() => setActiveTab("history")}
+          style={{ flex: 1, padding: "12px 0", background: "transparent", border: "none", borderBottom: activeTab === "history" ? "3px solid #1976d2" : "none", color: activeTab === "history" ? "#1976d2" : "#757575", fontWeight: 600, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          📜 History
+        </button>
+      </div>
+
+      {activeTab === "mint" && <MintTab />}
+      {activeTab === "mynfts" && <MyNFTsTab account={account} />}
+      {activeTab === "transfer" && <TransferTab />}
+      {activeTab === "history" && <HistoryTab />}
+    </div>
+  );
+}
